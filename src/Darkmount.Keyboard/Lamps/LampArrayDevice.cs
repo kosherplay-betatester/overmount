@@ -106,20 +106,28 @@ public sealed class LampArrayDevice : IDisposable
         {
             ThrowIfDisposed();
             int count = Attributes.LampCount;
-            var lamps = new List<LampInfo>(count);
+            var found = new LampInfo?[count];
+            int have = 0;
+            // The device auto-increments the lamp id after each response. Some firmware ignores a request for a lamp
+            // while a read is under way and answers the next one in its own order: collect every answer by its id
+            // (wrapping round) instead of demanding lamp 0 first, which took minutes after a keyboard reconnect.
             if (count > 0) _transport.SetFeature(LampArrayReports.EncodeAttributesRequest(Layout, 0, BufferLength));
-            for (int id = 0; id < count; id++)
+            for (int reads = 0; have < count && reads < 3 * count; reads++)
             {
-                // The device auto-increments the lamp id after each response; if it did not, ask for this lamp explicitly.
                 var lamp = ReadLampResponse();
-                if (lamp.Id != id)
-                {
-                    _transport.SetFeature(LampArrayReports.EncodeAttributesRequest(Layout, id, BufferLength));
-                    lamp = ReadLampResponse();
-                    if (lamp.Id != id) throw new InvalidDataException($"Requested lamp {id}, the device answered lamp {lamp.Id}.");
-                }
-                lamps.Add(lamp);
+                if (lamp.Id < 0 || lamp.Id >= count) throw new InvalidDataException($"The device answered lamp {lamp.Id} of {count}.");
+                if (found[lamp.Id] is null) { found[lamp.Id] = lamp; have++; }
             }
+            for (int id = 0; id < count && have < count; id++)
+            {
+                if (found[id] is not null) continue;
+                _transport.SetFeature(LampArrayReports.EncodeAttributesRequest(Layout, id, BufferLength));
+                var lamp = ReadLampResponse();
+                if (lamp.Id != id) throw new InvalidDataException($"Requested lamp {id}, the device answered lamp {lamp.Id}.");
+                found[id] = lamp;
+                have++;
+            }
+            var lamps = found.Select(l => l!).ToList();
             _map = null;
             return _lamps = lamps;
         }

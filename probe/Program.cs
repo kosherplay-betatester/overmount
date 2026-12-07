@@ -120,6 +120,33 @@ switch (mode)
     case "info": Info(); break;
     case "readback": ReadHeader((byte)Opt("--type", ImgArtwork)); break;
     case "artwork": Artwork(Opt("--frames", 1), Opt("--chunk", 49)); break;
+    case "seq":
+    {
+        // seq full,wait5,small,full ... : each step reported with timing; "wait<N>" pauses N seconds.
+        var clock = Stopwatch.StartNew();
+        q.OnNotification = f => Console.WriteLine($"{clock.ElapsedMilliseconds,6} ms  notification {f.Feature}/{f.Command} {Convert.ToHexString(f.Data)}");
+        int n = 0;
+        foreach (var step in argv[1].Split(','))
+        {
+            if (step.StartsWith("wait")) { for (int k = 0; k < int.Parse(step[4..]); k++) { q.KeepAlive(); q.Pump(1000); } continue; }
+            int w = step == "small" ? 160 : 320, h = step == "small" ? 120 : 240;
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                if (step == "artwork") UploadImage(ImgArtwork, TestPattern(n++, 70, 70), 49);
+                else if (step == "zero")
+                {
+                    var hd = new byte[5 + 9]; hd[0] = ImgScreensaver; hd[13] = 1;
+                    q.Send(QLinkClient.FeatMediaDock, 7, hd, 15000);
+                }
+                else { W = w; H = h; UploadImage(ImgScreensaver, TestPattern(n++, w, h), 49); }
+                Console.WriteLine($"{clock.ElapsedMilliseconds,6} ms  {step}: OK in {sw.ElapsedMilliseconds} ms");
+            }
+            catch (Exception e) { Console.WriteLine($"{clock.ElapsedMilliseconds,6} ms  {step}: FAILED after {sw.ElapsedMilliseconds} ms ({e.Message})"); }
+            q.KeepAlive(); q.Pump(1000);
+        }
+        break;
+    }
     case "diag":
     {
         var clock = Stopwatch.StartNew();
@@ -140,12 +167,12 @@ switch (mode)
         break;
     }
     case "saver":
-        for (int i = 0, n = Opt("--frames", 2); i < n; i++)
+        for (int i = 0, n = Opt("--frames", 2), gap = Opt("--gap", 3); i < n; i++)
         {
             var sw = Stopwatch.StartNew();
             try { UploadImage(ImgScreensaver, TestPattern(i, W, H), 49); Console.WriteLine($"  screensaver frame {i + 1}: {sw.ElapsedMilliseconds} ms"); }
             catch (Exception e) { Console.WriteLine($"  screensaver frame {i + 1} FAILED after {sw.ElapsedMilliseconds} ms: {e.Message}"); }
-            for (int k = 0; k < 3; k++) { q.KeepAlive(); q.Pump(1000); }
+            for (int k = 0; k < gap; k++) { q.KeepAlive(); q.Pump(1000); }
         }
         ReadHeader(ImgScreensaver);
         break;
