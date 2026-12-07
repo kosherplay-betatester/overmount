@@ -61,6 +61,11 @@ public sealed class TrayApp : ApplicationContext
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _settings = SettingsStore.Load(SettingsStore.DefaultPath);
+        if (AnimationLibrary.Keep(_settings.AnimationPath) is var kept && kept != _settings.AnimationPath)
+        {
+            _settings.AnimationPath = kept; // older versions pointed at the original file
+            SaveSettings();
+        }
         if (!_settings.BeQuietSeen && File.Exists(DockConfigGuard.DefaultPath))
         {
             // Upgrading from a version before 1.6: the dock backup shows a be quiet! keyboard was used here, so its
@@ -274,7 +279,7 @@ public sealed class TrayApp : ApplicationContext
     void SetAnimation(AnimationKind kind, string? path)
     {
         _settings.AnimationKind = kind;
-        _settings.AnimationPath = path;
+        _settings.AnimationPath = AnimationLibrary.Keep(path); // a copy in OverMount's folder: survives a cleaned-up Downloads
         if (_settings.Mode is ScreenMode.Stats or ScreenMode.DockDefault) _settings.Mode = ScreenMode.Animation;
         SaveSettings();
         _pipeline.RefreshNow();

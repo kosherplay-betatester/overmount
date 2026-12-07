@@ -386,6 +386,11 @@ public sealed class SettingsForm : Form
         };
         s.AnimationKind = (AnimationKind)_animKind.SelectedItem!;
         s.AnimationPath = string.IsNullOrWhiteSpace(_animPath.Text) ? null : _animPath.Text.Trim();
+        if (report && s.AnimationPath != basis.AnimationPath)
+        {
+            s.AnimationPath = AnimationLibrary.Keep(s.AnimationPath); // a copy in OverMount's folder: survives a cleaned-up Downloads
+            _animPath.Text = s.AnimationPath ?? "";
+        }
         s.Alerts = new AlertSettings
         {
             CpuTempEnabled = _cpuOn.Checked, CpuTempMax = (double)_cpuMax.Value,
