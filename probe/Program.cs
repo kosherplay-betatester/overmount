@@ -120,6 +120,35 @@ switch (mode)
     case "info": Info(); break;
     case "readback": ReadHeader((byte)Opt("--type", ImgArtwork)); break;
     case "artwork": Artwork(Opt("--frames", 1), Opt("--chunk", 49)); break;
+    case "diag":
+    {
+        var clock = Stopwatch.StartNew();
+        string T() => $"{clock.ElapsedMilliseconds,6} ms";
+        q.OnNotification = f => Console.WriteLine($"{T()}  notification feature {f.Feature} id {f.Command} data {Convert.ToHexString(f.Data)}");
+        string St() { try { var s = q.Send(QLinkClient.FeatMediaDock, 1); return Convert.ToHexString(s); } catch (Exception e) { return "ERR " + e.Message; } }
+        Console.WriteLine($"{T()}  dock state {St()}");
+        var header = new byte[5 + 9];
+        header[0] = ImgScreensaver;
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(5), (uint)(W * H * 2 + 9));
+        BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(9), (ushort)W);
+        BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(11), (ushort)H);
+        header[13] = 1;
+        Console.WriteLine($"{T()}  sending screensaver header");
+        try { var r = q.Send(QLinkClient.FeatMediaDock, 7, header, 20000); Console.WriteLine($"{T()}  header reply {Convert.ToHexString(r)}"); }
+        catch (Exception e) { Console.WriteLine($"{T()}  header failed: {e.Message}"); }
+        for (int i = 0; i < 10; i++) { Console.WriteLine($"{T()}  dock state {St()}"); q.KeepAlive(); q.Pump(1000); }
+        break;
+    }
+    case "saver":
+        for (int i = 0, n = Opt("--frames", 2); i < n; i++)
+        {
+            var sw = Stopwatch.StartNew();
+            try { UploadImage(ImgScreensaver, TestPattern(i, W, H), 49); Console.WriteLine($"  screensaver frame {i + 1}: {sw.ElapsedMilliseconds} ms"); }
+            catch (Exception e) { Console.WriteLine($"  screensaver frame {i + 1} FAILED after {sw.ElapsedMilliseconds} ms: {e.Message}"); }
+            for (int k = 0; k < 3; k++) { q.KeepAlive(); q.Pump(1000); }
+        }
+        ReadHeader(ImgScreensaver);
+        break;
     case "verify": Verify(); break;
     case "setconfig":
         var cfg = Convert.FromHexString(argv[1]);
@@ -326,7 +355,7 @@ void UploadImage(byte type, byte[] pixels, int chunk, int from = 0, int to = -1,
         BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(9), (ushort)W);
         BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(11), (ushort)H);
         header[13] = 1; // RGB565
-        q.Send(QLinkClient.FeatMediaDock, 7, header);
+        q.Send(QLinkClient.FeatMediaDock, 7, header, 15000);
     }
 
     var buf = new byte[5 + chunk];

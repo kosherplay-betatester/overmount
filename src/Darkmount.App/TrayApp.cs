@@ -107,6 +107,7 @@ public sealed class TrayApp : ApplicationContext
         _tickTimer = new System.Threading.Timer(_ => _dock.Tick(), null, 0, 1000);
         _uiTimer.Tick += async (_, _) =>
         {
+            if (_dock.DockUnresponsive && _dockActivity.LastActivityUtc > DateTime.UtcNow.AddSeconds(-2)) _dock.RetrySoon();
             UpdateStatus();
             await _profiles.OnGame(_pipeline.LastSnapshot?.GameName); // per-game profiles
         };
@@ -417,8 +418,13 @@ public sealed class TrayApp : ApplicationContext
                 "Open Windows lighting settings", () => Pages.HomePage.Open("ms-settings:personalization-lighting")),
         };
         if (model.HasMediaDock)
-            checks.Add(new("Dock screen is awake", !_dock.DockUnresponsive, false,
-                _dock.DockUnresponsive ? "Press any dock button once — the dock only accepts pictures while its screen is on." : "The dock is receiving pictures."));
+            checks.Add(_dock.DockRefusing
+                ? new("Dock screen is taking pictures", false, false,
+                    "The dock keeps refusing OverMount's pictures even while awake, so it shows its own screen; OverMount tries again " +
+                    "every 5 minutes and after you press a dock button. If this lasts, unplug the keyboard for 10 seconds, or " +
+                    "take the dock off the keyboard and put it back.")
+                : new("Dock screen is awake", !_dock.DockUnresponsive, false,
+                    _dock.DockUnresponsive ? "Press any dock button once — the dock only accepts pictures while its screen is on." : "The dock is receiving pictures."));
         if (_openRgbHardware is { } needsOpenRgb && !_rgb.Devices.Any(d => d.Active && d.Via == LightDevices.LightVia.WindowsStandard))
         {
             bool lit = _rgb.Devices.Any(d => d.Active && d.Via == LightDevices.LightVia.OpenRgb);

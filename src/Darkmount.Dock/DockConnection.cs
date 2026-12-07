@@ -176,6 +176,21 @@ public sealed class DockConnection(Func<IHidTransport?> openTransport, DockConfi
     /// <summary>True while the dock is not answering image uploads (usually asleep: press a dock button).</summary>
     public bool DockUnresponsive => _stalls > 0;
 
+    /// <summary>Failed pictures in a row after which the dock counts as refusing them (see <see cref="DockRefusing"/>).</summary>
+    public const int RefusingAfter = 4;
+
+    static readonly TimeSpan RefusingRetry = TimeSpan.FromMinutes(5);
+
+    /// <summary>The dock keeps refusing pictures (awake but not taking them): retried every 5 minutes.</summary>
+    public bool DockRefusing => _stalls >= RefusingAfter;
+
+    /// <summary>The user just used the dock (it is awake now): try the next picture in a few seconds, not minutes.</summary>
+    public void RetrySoon()
+    {
+        lock (_io)
+            if (_stalls > 0 && _resumeAt > DateTime.UtcNow.AddSeconds(3)) _resumeAt = DateTime.UtcNow.AddSeconds(3);
+    }
+
     /// <summary>Frames uploaded successfully since start.</summary>
     public int FramesUploaded { get; private set; }
 
@@ -198,12 +213,23 @@ public sealed class DockConnection(Func<IHidTransport?> openTransport, DockConfi
             {
                 if (_uploader.Upload(rgb565) == UploadResult.Stalled)
                 {
-                    // Never hammer a busy or sleeping dock: back off 5, 10, 20, then 30 s between attempts.
+                    // Never hammer a busy or sleeping dock: back off 5, 10, 20, then 30 s between attempts; after
+                    // RefusingAfter failures in a row, every 5 minutes (a dock that keeps refusing images restarts on
+                    // each attempt: white screen, then its menu).
                     _stalls++;
                     FramesStalled++;
-                    var wait = TimeSpan.FromSeconds(Math.Min(30, 5 << Math.Min(_stalls - 1, 3)));
+                    var wait = _stalls >= RefusingAfter ? RefusingRetry : TimeSpan.FromSeconds(Math.Min(30, 5 << Math.Min(_stalls - 1, 3)));
                     _resumeAt = DateTime.UtcNow + wait;
                     _client!.Pump(300); // swallow late replies
+                    if (State == DockState.Ready && _original is not null)
+                    {
+                        // Our 1 s screensaver would keep showing a half-written (white) image: let the dock show its own
+                        // screen until a picture gets through again.
+                        try { _dock!.SetConfig(_original); } catch (Exception e) when (IsDeviceFailure(e)) { }
+                        _needsRunningConfig = true;
+                        SetState(DockState.Connected);
+                        Log?.Invoke("Dock isn't taking pictures: showing its own screen meanwhile");
+                    }
                     Log?.Invoke($"Backing off {wait.TotalSeconds:F0} s before the next frame");
                     return false;
                 }
