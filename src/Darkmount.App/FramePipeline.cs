@@ -56,6 +56,14 @@ public sealed class FramePipeline : IDisposable
     /// </summary>
     const int MinQuietGapMs = 3000;
 
+    /// <summary>
+    /// At most one new dock picture a minute. The dock may store each picture in memory that wears out: uploading every
+    /// few seconds for weeks (~10,000 a day) is the likely cause of a dock that stopped accepting pictures.
+    /// </summary>
+    public const int MinUploadMs = 60_000;
+
+    long _lastUploadAt = long.MinValue / 2;
+
     /// <summary>After the user touches the dial or a dock/media key, uploads pause this long so the dock stays responsive.</summary>
     static readonly TimeSpan PauseAfterDockUse = TimeSpan.FromSeconds(3);
 
@@ -122,7 +130,7 @@ public sealed class FramePipeline : IDisposable
 
             // Wait for the next frame, checking for new alerts every 500 ms so they show immediately. Always leave
             // a short quiet gap after an upload so the dock can switch to (or stay on) our screen.
-            int refresh = Math.Clamp(_settings().RefreshMs, 1500, 60000);
+            int refresh = Math.Clamp(_settings().RefreshMs, MinUploadMs, 600_000);
             var gap = System.Diagnostics.Stopwatch.StartNew();
             if (DockInUse?.Invoke(PauseAfterDockUse) == true) refresh = 500; // re-check soon after the user stops
             while (!_stop && (started.ElapsedMilliseconds < refresh || gap.ElapsedMilliseconds < MinQuietGapMs))
@@ -193,7 +201,8 @@ public sealed class FramePipeline : IDisposable
         var pixels = Rgb565.FromBitmap(frame);
         if (!_dock.ShowAppScreens) { _dock.Present(pixels); _lastUploaded = null; return; } // releases the screen
         if (_dock.State == DockState.Ready && _lastUploaded is not null && pixels.AsSpan().SequenceEqual(_lastUploaded)) return;
-        if (_dock.Present(pixels)) _lastUploaded = pixels;
+        if (_lastUploaded is not null && Environment.TickCount64 - _lastUploadAt < MinUploadMs) return; // spare the dock
+        if (_dock.Present(pixels)) { _lastUploaded = pixels; _lastUploadAt = Environment.TickCount64; }
     }
 
     AnimationScreen Animation(AppSettings s)

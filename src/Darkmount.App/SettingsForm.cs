@@ -19,7 +19,7 @@ public sealed class SettingsForm : Form
 
     // Dock screen
     readonly ComboBox _mode = Ui.Combo<ScreenMode>(260), _default = Ui.Combo<ScreenKind>(260);
-    readonly NumericUpDown _refresh = Ui.Number(1.5m, 60, 0.5m, 1);
+    readonly NumericUpDown _refresh = Ui.Number(60, 600, 10);
     readonly TextBox _hotkey = new() { Width = 220, Font = Ui.Body }, _focusHotkey = new() { Width = 220, Font = Ui.Body };
     readonly CheckBox _smart = Ui.Check("Smart screens: Now playing when a song starts, the focus timer while it runs"),
         _rotate = Ui.Check("Take turns showing these screens (Auto mode, no game running):");
@@ -215,7 +215,7 @@ public sealed class SettingsForm : Form
         _rotation.Format += (_, e) => { if (e.ListItem is Enum v) e.Value = Ui.Friendly(v); };
         p.Row("Rotation", _rotation);
         p.Row("Next screen every", _rotateSeconds, "seconds");
-        p.Row("Refresh every", _refresh, "seconds (minimum ~5 s: each image takes ~2.2 s plus a 3 s rest for the dock)");
+        p.Row("Refresh every", _refresh, "seconds (minimum 60: frequent pictures can wear out the dock, so it gets a new one at most once a minute)");
         p.Row("Switch-screen hotkey", _hotkey);
         p.Row("", _autostart);
         p.Heading("Stats screen layout");
@@ -306,7 +306,7 @@ public sealed class SettingsForm : Form
     {
         _mode.SelectedItem = _edit.Mode;
         _default.SelectedItem = _edit.DefaultScreen;
-        _refresh.Value = Math.Clamp(_edit.RefreshMs / 1000m, 1.5m, 60);
+        _refresh.Value = Math.Clamp(_edit.RefreshMs / 1000m, 60, 600);
         _hotkey.Text = _edit.Hotkey;
         _autostart.Checked = _edit.StartWithWindows;
         _smart.Checked = _edit.SmartScreens;

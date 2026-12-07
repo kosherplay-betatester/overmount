@@ -60,7 +60,7 @@ public sealed class AppSettings
     public int DockIdleSeconds { get; set; } = 1;
 
     /// <summary>Target time between dock images. Each upload takes ~2.2 s and is followed by a 3 s rest.</summary>
-    public int RefreshMs { get; set; } = 5000;
+    public int RefreshMs { get; set; } = 60_000;
     public string Hotkey { get; set; } = "Ctrl+Alt+Shift+D";
     public bool StartWithWindows { get; set; } = true;
     public AlertSettings Alerts { get; set; } = new();
@@ -167,6 +167,7 @@ public static class SettingsStore
         settings.CustomScenes = [.. (settings.CustomScenes ?? []).Where(s => s is not null).Take(Darkmount.Keyboard.Lamps.SceneFiles.MaxScenes)
             .Select(Darkmount.Keyboard.Lamps.SceneFiles.Sanitize)];
         settings.FavoriteScenes = [.. (settings.FavoriteScenes ?? []).Where(n => !string.IsNullOrEmpty(n)).Distinct()];
+        if (settings.RefreshMs < 60_000) settings.RefreshMs = 60_000; // at most one dock picture a minute (1.6.5)
         settings.LightingDevicesOff = [.. (settings.LightingDevicesOff ?? []).Where(n => !string.IsNullOrEmpty(n)).Distinct()];
     }
 
